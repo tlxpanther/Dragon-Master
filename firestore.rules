@@ -1,0 +1,36 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function ownsAccount(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    match /users/{userId} {
+      allow read: if ownsAccount(userId);
+      allow create, update: if ownsAccount(userId)
+        && request.resource.data.keys().hasOnly(['displayName', 'email', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['displayName', 'email', 'updatedAt'])
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() <= 100
+        && request.resource.data.email is string
+        && request.resource.data.email.size() <= 320
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+
+      match /watchHistory/{entryId} {
+        allow read: if ownsAccount(userId);
+        allow create: if ownsAccount(userId)
+          && request.resource.data.keys().hasOnly(['videoId', 'title', 'watchedAt'])
+          && request.resource.data.keys().hasAll(['videoId', 'title', 'watchedAt'])
+          && request.resource.data.videoId is string
+          && request.resource.data.videoId.matches('^[A-Za-z0-9_-]{11}$')
+          && request.resource.data.title is string
+          && request.resource.data.title.size() <= 200
+          && request.resource.data.watchedAt == request.time;
+        allow update: if false;
+        allow delete: if ownsAccount(userId);
+      }
+    }
+  }
+}
