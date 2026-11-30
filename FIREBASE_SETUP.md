@@ -70,7 +70,9 @@ Firebase password-reset flow.
   all users** asks active website pages to sign out. These controls do not
   revoke Firebase refresh tokens and cannot block access through other apps.
 - **Recent sign-ins** shows up to 50 sign-ins recorded by this website with
-  user ID, provider, and time. No IP addresses or location are stored.
+  user ID, provider, and time. Recording starts after Firestore is enabled,
+  the database is created, and the rules are published; older sessions are
+  not backfilled. No IP addresses or location are stored.
 
 Firebase Authentication account creation works without Firestore. Firestore
 must still be enabled and the rules published for saved profiles, watch

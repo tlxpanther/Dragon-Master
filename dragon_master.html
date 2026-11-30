@@ -4720,8 +4720,10 @@
           provider,
           signedInAt: serverTimestamp()
         });
+        return true;
       } catch (error) {
         console.error('Could not record sign-in history:', error);
+        return false;
       }
     }
 
@@ -4814,7 +4816,7 @@
               accountRememberMe.checked ? browserLocalPersistence : browserSessionPersistence
             );
             const credential = await signInWithEmailAndPassword(auth, email, password);
-            await recordSuccessfulSignIn(credential.user, 'Email and password');
+            const sessionRecorded = await recordSuccessfulSignIn(credential.user, 'Email and password');
             try {
               if (accountRememberMe.checked) {
                 localStorage.setItem(rememberedAccountEmailKey, email);
@@ -4826,7 +4828,10 @@
               showAccountMessage('Signed in, but this browser could not remember your email.', 'error');
               return;
             }
-            showAccountMessage('Signed in. Your video history is saved to this account.', 'success');
+            showAccountMessage(sessionRecorded
+              ? 'Signed in. Your session was recorded.'
+              : 'Signed in, but this session could not be added to Recent sessions. Firestore needs to be enabled and configured.',
+            sessionRecorded ? 'success' : 'error');
           } catch (error) {
             console.error('Website account sign-in failed:', error);
             showAccountMessage(readableSignInError(error), 'error');
@@ -4842,8 +4847,11 @@
             const provider = new GoogleAuthProvider();
             provider.addScope('profile');
             const credential = await signInWithPopup(auth, provider);
-            await recordSuccessfulSignIn(credential.user, 'Google');
-            showAccountMessage('Signed in with Google. Your profile and video history are ready.', 'success');
+            const sessionRecorded = await recordSuccessfulSignIn(credential.user, 'Google');
+            showAccountMessage(sessionRecorded
+              ? 'Signed in with Google. Your session was recorded.'
+              : 'Signed in with Google, but this session could not be added to Recent sessions. Firestore needs to be enabled and configured.',
+            sessionRecorded ? 'success' : 'error');
           } catch (error) {
             console.error('Google sign-in failed:', error);
             const messages = {

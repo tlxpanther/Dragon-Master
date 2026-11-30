@@ -53,6 +53,24 @@ function showStatus(message, state = 'info') {
   status.dataset.state = state;
 }
 
+function showFirestoreSetupLinks() {
+  const links = document.createElement('span');
+  const enableApi = document.createElement('a');
+  const openDatabase = document.createElement('a');
+  links.className = 'status-help';
+  links.append(document.createTextNode(' Set up Firestore: '));
+  enableApi.href = 'https://console.developers.google.com/apis/api/firestore.googleapis.com/overview?project=dragon-master-c8db1';
+  enableApi.target = '_blank';
+  enableApi.rel = 'noopener noreferrer';
+  enableApi.textContent = 'enable the API';
+  openDatabase.href = 'https://console.firebase.google.com/project/dragon-master-c8db1/firestore';
+  openDatabase.target = '_blank';
+  openDatabase.rel = 'noopener noreferrer';
+  openDatabase.textContent = 'create/open the database';
+  links.append(enableApi, document.createTextNode(' · '), openDatabase);
+  status.append(links);
+}
+
 function showDashboardLoadError(error) {
   const message = error?.message ?? String(error);
   console.error('Admin dashboard load failed:', error);
@@ -62,8 +80,13 @@ function showDashboardLoadError(error) {
     return;
   }
 
-  if (error?.code === 'unavailable' || /client is offline|offline|network/i.test(message)) {
+  if (
+    error?.code === 'unavailable'
+    || error?.code === 'failed-precondition'
+    || /client is offline|offline|network|service_disabled/i.test(message)
+  ) {
     showStatus('The dashboard cannot reach Cloud Firestore. The Firestore API is currently disabled for this project; enable it and create the Firestore database to continue.', 'error');
+    showFirestoreSetupLinks();
     return;
   }
 
