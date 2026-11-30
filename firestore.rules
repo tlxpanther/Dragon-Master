@@ -6,9 +6,34 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == userId;
     }
 
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email == 'pasinduj958@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function requestPath(userId) {
+      return /databases/$(database)/documents/adminAccountRequests/$(userId);
+    }
+
+    function canAccessWebsite(userId) {
+      let accountRequest = requestPath(userId);
+      return isAdmin()
+        || (ownsAccount(userId)
+          && (!exists(accountRequest)
+            || get(accountRequest).data.status in ['pending', 'approved']));
+    }
+
+    function registrationIsEnabled() {
+      let settingsPath = /databases/$(database)/documents/adminControl/settings;
+      return !exists(settingsPath)
+        || get(settingsPath).data.registrationEnabled != false;
+    }
+
     match /users/{userId} {
-      allow read: if ownsAccount(userId);
-      allow create, update: if ownsAccount(userId)
+      allow get: if canAccessWebsite(userId);
+      allow list: if isAdmin();
+      allow create, update: if canAccessWebsite(userId)
         && request.resource.data.keys().hasOnly(['displayName', 'email', 'updatedAt'])
         && request.resource.data.keys().hasAll(['displayName', 'email', 'updatedAt'])
         && request.resource.data.displayName is string
@@ -19,8 +44,8 @@ service cloud.firestore {
       allow delete: if false;
 
       match /watchHistory/{entryId} {
-        allow read: if ownsAccount(userId);
-        allow create: if ownsAccount(userId)
+        allow read: if canAccessWebsite(userId);
+        allow create: if canAccessWebsite(userId)
           && request.resource.data.keys().hasOnly(['videoId', 'title', 'watchedAt'])
           && request.resource.data.keys().hasAll(['videoId', 'title', 'watchedAt'])
           && request.resource.data.videoId is string
@@ -29,8 +54,59 @@ service cloud.firestore {
           && request.resource.data.title.size() <= 200
           && request.resource.data.watchedAt == request.time;
         allow update: if false;
-        allow delete: if ownsAccount(userId);
+        allow delete: if canAccessWebsite(userId);
       }
+    }
+
+    match /adminAccountRequests/{userId} {
+      allow get: if ownsAccount(userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if ownsAccount(userId)
+        && registrationIsEnabled()
+        && request.resource.data.keys().hasOnly(['email', 'displayName', 'status', 'requestedAt'])
+        && request.resource.data.keys().hasAll(['email', 'displayName', 'status', 'requestedAt'])
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() <= 100
+        && request.resource.data.status == 'pending'
+        && request.resource.data.requestedAt == request.time;
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['status', 'reviewedAt'])
+        && request.resource.data.status == 'revoked';
+      allow update: if isAdmin()
+        && request.resource.data.status in ['approved', 'rejected', 'revoked']
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status', 'reviewedAt']);
+      allow delete: if false;
+    }
+
+    match /adminSignInHistory/{entryId} {
+      allow read: if isAdmin();
+      allow create: if request.auth != null
+        && canAccessWebsite(request.auth.uid)
+        && request.resource.data.keys().hasOnly(['userId', 'provider', 'signedInAt'])
+        && request.resource.data.keys().hasAll(['userId', 'provider', 'signedInAt'])
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.provider in ['Email and password', 'Google']
+        && request.resource.data.signedInAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /adminControl/{document} {
+      allow get: if document == 'settings';
+      allow list: if false;
+      allow create, update: if document == 'settings'
+        && isAdmin()
+        && request.resource.data.keys().hasOnly([
+          'registrationEnabled', 'forceSignoutVersion', 'updatedAt'
+        ])
+        && request.resource.data.registrationEnabled is bool
+        && request.resource.data.updatedAt == request.time
+        && (
+          !('forceSignoutVersion' in request.resource.data)
+          || request.resource.data.forceSignoutVersion is int
+        );
+      allow delete: if false;
     }
   }
 }

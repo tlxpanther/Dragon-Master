@@ -139,7 +139,7 @@
       <a href="dragon_master.html">Back to Dragon Master</a>
       <a href="dragon_master.html?signin=1">Already have an account? Sign in</a>
     </div>
-    <p class="note">Firebase secures your password; this website never stores it. An administrator must approve your request before you can use the account.</p>
+    <p class="note">Firebase secures your password; this website never stores it. You can use your account as soon as it is created.</p>
   </main>
   <script type="module">
     import { firebaseConfig, firebaseConfigured } from './firebase-config.js';
@@ -147,10 +147,8 @@
     import {
       createUserWithEmailAndPassword,
       getAuth,
-      signOut,
       updateProfile
     } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-    import { doc, getDoc, getFirestore, serverTimestamp, setDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
     const form = document.querySelector('#create-account-form');
     const submitButton = document.querySelector('#create-account-button');
@@ -167,7 +165,6 @@
       try {
         const app = initializeApp(firebaseConfig);
         const auth = getAuth(app);
-        const db = getFirestore(app);
 
         form.addEventListener('submit', async (event) => {
           event.preventDefault();
@@ -188,48 +185,24 @@
           }
 
           submitButton.disabled = true;
-          showStatus('Creating your account request…');
+          showStatus('Creating your account…');
           try {
-            const settings = await getDoc(doc(db, 'adminControl', 'settings'));
-            if (settings.exists() && settings.get('registrationEnabled') === false) {
-              showStatus('New account requests are temporarily paused.');
-              submitButton.disabled = false;
-              return;
-            }
-
             const credential = await createUserWithEmailAndPassword(auth, email, password);
-            let profileError = null;
             try {
               await updateProfile(credential.user, { displayName: name });
-              await setDoc(doc(db, 'adminAccountRequests', credential.user.uid), {
-                email: credential.user.email,
-                displayName: name,
-                status: 'pending',
-                requestedAt: serverTimestamp()
-              });
             } catch (error) {
-              profileError = error;
-              console.error('Could not save the requested display name:', error);
+              console.error('Account created, but the display name could not be saved:', error);
             }
 
-            try {
-              await signOut(auth);
-            } catch (error) {
-              console.error('Could not sign out after submitting account request:', error);
-            }
-
-            showStatus(profileError
-              ? 'The account was created, but request submission could not be confirmed. Contact the administrator before trying again.'
-              : 'Your request was sent. You can use the website after an administrator approves it.');
-            form.reset();
-            submitButton.disabled = false;
+            showStatus('Account created. You are signed in and can use the website now.');
+            window.setTimeout(() => {
+              window.location.assign('./dragon_master.html');
+            }, 1000);
           } catch (error) {
             console.error('Account creation failed:', error);
             const message = error.code === 'auth/email-already-in-use'
               ? 'An account already uses this email. Sign in instead.'
-              : error.code === 'auth/permission-denied' || /registration.*disabled|temporarily disabled/i.test(error.message)
-                ? 'New account registration is temporarily disabled.'
-                : `Could not create your account: ${error.message}`;
+              : `Could not create your account: ${error.message}`;
             showStatus(message);
             submitButton.disabled = false;
           }

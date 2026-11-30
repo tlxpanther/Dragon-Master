@@ -5,11 +5,11 @@ handles passwords; the website never stores them. Firestore stores account
 profiles and the video ID, title, and time when a signed-in user opens a video
 link. It does not measure playback on YouTube.
 
-The separate `admin-control.html` page requires a verified sign-in for the
-designated admin account. Firestore Security Rules restrict admin operations
-to that account. The dashboard can review account requests, pause sign-ups,
-revoke access to this website, and review recent sign-ins without requiring
-Cloud Functions.
+Accounts can be created and used immediately; administrator approval is not
+required. The separate `admin-control.html` page requires a verified sign-in
+for the designated admin account. Firestore Security Rules restrict dashboard
+operations to that account. The dashboard can revoke website access and review
+recent sign-ins without requiring Cloud Functions.
 
 ## Initial Firebase setup
 
@@ -19,13 +19,20 @@ Cloud Functions.
 2. In **Authentication → Sign-in method**, enable **Email/Password** and
    **Google**. Add the website hosting domain under
    **Authentication → Settings → Authorized domains**.
-3. Create a Cloud Firestore database.
+3. Create a Cloud Firestore database. This enables the Cloud Firestore API
+   required by the website. For the existing `dragon-master-c8db1` project, if
+   the dashboard says the client is offline, enable the API in the
+   [Google Cloud API Library](https://console.developers.google.com/apis/api/firestore.googleapis.com/overview?project=dragon-master-c8db1),
+   then create the database in the
+   [Firebase Console](https://console.firebase.google.com/project/dragon-master-c8db1/firestore).
 4. Set the Web app values in `firebase-config.js` (`apiKey`, `authDomain`,
    `projectId`, and `appId`). These are public client identifiers, not admin
    secrets.
 5. Publish the contents of `firestore.rules` in **Firestore Database → Rules**.
-   The rules protect pending requests and limit dashboard actions to the
-   verified administrator. If the Firebase CLI is installed, deploy them with:
+   The rules allow signed-in users to access their own website data, except
+   when their account has explicitly been rejected or revoked. Dashboard
+   operations remain limited to the verified administrator. If the Firebase
+   CLI is installed, deploy them with:
 
    ```sh
    firebase deploy --only firestore:rules
@@ -48,23 +55,22 @@ Firebase password-reset flow.
 
 ## Admin controls and limitations
 
-- **Allow sign-ups** toggles whether requests submitted through this website
-  are accepted.
-  Existing users can continue to sign in while registrations are paused.
-- **Account requests** lists new website accounts awaiting approval. Pending
-  accounts cannot access profile or watch-history data. Rejecting a request
-  blocks site access; it does not delete the Firebase Auth account.
+- Accounts created through the website can sign in and use their accounts
+  immediately; no approval request is required. The dashboard's registration
+  pause setting cannot prevent Firebase Authentication account creation
+  without a server-side blocking service.
+- Existing account-request records can still be reviewed. Explicitly rejecting
+  or revoking a request blocks that account's website data; it does not delete
+  the Firebase Auth account.
 - **Revoke access** blocks the selected user from this website. **Sign out
   all users** asks active website pages to sign out. These controls do not
   revoke Firebase refresh tokens and cannot block access through other apps.
 - **Recent sign-ins** shows up to 50 sign-ins recorded by this website with
   user ID, provider, and time. No IP addresses or location are stored.
 
-The free, client-side setup cannot stop someone from creating an unused
-Firebase Auth account outside the website while sign-ups are paused. Firestore
-rules still prevent accounts without approval from accessing website data.
-Server-side blocking of Auth account creation requires additional Firebase
-services and may require a paid plan.
+Firebase Authentication account creation works without Firestore. Firestore
+must still be enabled and the rules published for saved profiles, watch
+history, admin controls, and website-level revocation.
 
 Admin access requires the verified designated account. Anyone who controls
 that account can use the admin controls.

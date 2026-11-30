@@ -37,6 +37,7 @@ const panel = document.querySelector('#admin-panel');
 const historyBody = document.querySelector('#admin-history');
 const pendingBody = document.querySelector('#pending-accounts');
 const status = document.querySelector('#admin-status');
+const firestoreHelp = document.querySelector('#firestore-help');
 const refreshButton = document.querySelector('#refresh-history');
 const logoutAllButton = document.querySelector('#logout-all-users');
 const logoutUserForm = document.querySelector('#logout-user-form');
@@ -51,6 +52,25 @@ const adminEmail = 'pasinduj958@gmail.com';
 function showStatus(message, state = 'info') {
   status.textContent = message;
   status.dataset.state = state;
+  firestoreHelp.hidden = true;
+}
+
+function showDashboardLoadError(error) {
+  const message = error?.message ?? String(error);
+  console.error('Admin dashboard load failed:', error);
+
+  if (error?.code === 'permission-denied') {
+    showStatus('Dashboard access was denied. Publish the current Firestore rules and confirm you are signed in with the verified administrator account.', 'error');
+    return;
+  }
+
+  if (error?.code === 'unavailable' || /client is offline|offline|network/i.test(message)) {
+    showStatus('The dashboard cannot reach Cloud Firestore. The Firestore API is currently disabled for this project; enable it and create the Firestore database to continue.', 'error');
+    firestoreHelp.hidden = false;
+    return;
+  }
+
+  showStatus(`Could not load dashboard: ${message}`, 'error');
 }
 
 function createEmptyRow(body, message, columns) {
@@ -298,8 +318,7 @@ if (!firebaseConfigured) {
     try {
       await loadDashboard();
     } catch (error) {
-      console.error('Unable to refresh admin dashboard:', error);
-      showStatus(`Could not refresh dashboard: ${error.message}`, 'error');
+      showDashboardLoadError(error);
     }
   });
   enableRegistrationButton.addEventListener('click', () => setRegistration(true));
@@ -361,8 +380,7 @@ if (!firebaseConfigured) {
     try {
       await loadDashboard();
     } catch (error) {
-      console.error('Admin dashboard load failed:', error);
-      showStatus(`Could not load dashboard: ${error.message}`, 'error');
+      showDashboardLoadError(error);
     }
   });
 }

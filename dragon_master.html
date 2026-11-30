@@ -4611,9 +4611,9 @@
     let auth = null;
     let db = null;
     let currentUser = null;
-    let accountAccessApproved = false;
+    let accountCanAccessWebsite = false;
     let stopHistoryListener = null;
-    let stopApprovalListener = null;
+    let stopAccountAccessListener = null;
     let stopSettingsListener = null;
     function showAccountMessage(message, state = 'info') {
       accountMessage.textContent = message;
@@ -4724,8 +4724,8 @@
       }
     }
 
-    async function enableApprovedAccount(user) {
-      accountAccessApproved = true;
+    async function enableAccount(user) {
+      accountCanAccessWebsite = true;
       listenForHistory(user);
       try {
         await setDoc(doc(db, 'users', user.uid), {
@@ -4745,7 +4745,7 @@
       const settingsRef = doc(db, 'adminControl', 'settings');
       let initialSignoutVersion;
       stopSettingsListener = onSnapshot(settingsRef, async (snapshot) => {
-        if (currentUser?.uid !== user.uid || !accountAccessApproved) return;
+        if (currentUser?.uid !== user.uid || !accountCanAccessWebsite) return;
         const version = snapshot.exists() ? snapshot.get('forceSignoutVersion') ?? 0 : 0;
         if (initialSignoutVersion === undefined) {
           initialSignoutVersion = version;
@@ -4760,6 +4760,34 @@
         console.error('Could not listen for website access settings:', error);
         showAccountMessage('Your account remains signed in, but the website access service is unavailable.', 'error');
       });
+    }
+
+    function listenForAccountAccess(user) {
+      stopAccountAccessListener?.();
+      stopAccountAccessListener = onSnapshot(
+        doc(db, 'adminAccountRequests', user.uid),
+        async (snapshot) => {
+          if (currentUser?.uid !== user.uid) return;
+          const requestStatus = snapshot.exists() ? snapshot.get('status') : null;
+          const canAccess = requestStatus === null
+            || requestStatus === 'pending'
+            || requestStatus === 'approved';
+
+          if (!canAccess) {
+            accountCanAccessWebsite = false;
+            stopHistoryListener?.();
+            stopHistoryListener = null;
+            historyList.replaceChildren();
+            showAccountMessage('Website access was revoked by the administrator. You remain signed in, but account data is blocked.', 'error');
+          } else if (!accountCanAccessWebsite) {
+            await enableAccount(user);
+            showAccountMessage('Website access is available for your account.', 'success');
+          }
+        },
+        (error) => {
+          console.error('Could not monitor website account access:', error);
+        }
+      );
     }
 
     if (!configured) {
@@ -4975,79 +5003,15 @@
         onAuthStateChanged(auth, async (user) => {
           stopHistoryListener?.();
           stopHistoryListener = null;
-          stopApprovalListener?.();
-          stopApprovalListener = null;
+          stopAccountAccessListener?.();
+          stopAccountAccessListener = null;
           stopSettingsListener?.();
           stopSettingsListener = null;
           historyList.replaceChildren();
-          accountAccessApproved = false;
+          accountCanAccessWebsite = false;
 
           if (user) {
-            try {
-              const isAdminAccount = user.email?.toLowerCase() === 'pasinduj958@gmail.com' && user.emailVerified;
-              const requestRef = doc(db, 'adminAccountRequests', user.uid);
-              let requestSnapshot = null;
-              let isApproved = isAdminAccount;
-              let submittedRequest = false;
-
-              if (!isAdminAccount) {
-                requestSnapshot = await getDoc(requestRef);
-                isApproved = requestSnapshot.exists() && requestSnapshot.get('status') === 'approved';
-
-                if (!requestSnapshot.exists()) {
-                  const legacyProfile = await getDoc(doc(db, 'users', user.uid));
-                  if (legacyProfile.exists()) {
-                    isApproved = true;
-                  } else {
-                    await setDoc(requestRef, {
-                      email: user.email ?? '',
-                      displayName: user.displayName ?? '',
-                      status: 'pending',
-                      requestedAt: serverTimestamp()
-                    });
-                    submittedRequest = true;
-                  }
-                }
-              }
-
-              if (!isApproved) {
-                const requestStatus = requestSnapshot?.exists()
-                  ? requestSnapshot.get('status')
-                  : submittedRequest ? 'pending' : 'unavailable';
-                showAccountMessage(requestStatus === 'pending'
-                  ? 'Your account is signed in, but website data remains blocked until an administrator approves your request.'
-                  : 'Your account is signed in, but website access is not approved. Contact the administrator if you need help.',
-                'error');
-              }
-
-              stopApprovalListener?.();
-              if (!isAdminAccount) {
-                stopApprovalListener = onSnapshot(requestRef, async (snapshot) => {
-                  if (snapshot.exists() && snapshot.get('status') === 'approved' && !accountAccessApproved) {
-                    await enableApprovedAccount(user);
-                    showAccountMessage('Your account is approved. Website access is now enabled.', 'success');
-                  } else if (snapshot.exists() && snapshot.get('status') !== 'approved' && accountAccessApproved) {
-                    accountAccessApproved = false;
-                    stopHistoryListener?.();
-                    stopHistoryListener = null;
-                    historyList.replaceChildren();
-                    showAccountMessage('Website access is no longer approved. Your sign-in remains active, but account data is blocked.', 'error');
-                  }
-                }, (error) => {
-                  console.error('Could not listen for account approval changes:', error);
-                  showAccountMessage('The approval service is unavailable. Your sign-in remains active, but website data stays blocked until approval can be verified.', 'error');
-                });
-              }
-
-              if (isApproved) {
-                accountAccessApproved = true;
-              }
-            } catch (error) {
-              console.error('Could not verify account approval:', error);
-              showAccountMessage(error.code === 'permission-denied'
-                ? 'The approval service is unavailable. Your sign-in remains active, but website data stays blocked until Firestore rules are updated.'
-                : `Could not verify website access: ${error.message}. Your sign-in remains active, but website data stays blocked.`, 'error');
-            }
+            accountCanAccessWebsite = true;
           }
 
           currentUser = user;
@@ -5077,7 +5041,7 @@
             accountButton.setAttribute('aria-label', 'Sign in');
           }
           if (!user) {
-            accountAccessApproved = false;
+            accountCanAccessWebsite = false;
             accountUser.textContent = '';
             return;
           }
@@ -5085,7 +5049,10 @@
           accountUser.textContent = user.displayName
             ? `${user.displayName} · ${user.email ?? ''}`
             : user.email ?? 'Signed in to your website account';
-          if (accountAccessApproved) await enableApprovedAccount(user);
+          if (accountCanAccessWebsite) {
+            await enableAccount(user);
+            listenForAccountAccess(user);
+          }
         });
 
       } catch (error) {
@@ -5109,8 +5076,8 @@
           showWatchMessage('Sign in to save the videos you open from this site.');
           return;
         }
-        if (!accountAccessApproved) {
-          showWatchMessage('Your account is signed in, but video history is available after website approval.');
+        if (!accountCanAccessWebsite) {
+          showWatchMessage('This account cannot access website history. Contact the administrator if you think this is an error.');
           return;
         }
 

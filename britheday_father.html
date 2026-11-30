@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>A Birthday Surprise</title>
+    <style>
+        :root {
+            --ink: #26222d;
+            --cream: #fffaf3;
+            --coral: #ec6a5b;
+            --gold: #f4b942;
+            --pink: #f2a3a8;
+            --green: #77a88d;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            overflow-x: hidden;
+            color: var(--ink);
+            font-family: Georgia, "Times New Roman", serif;
+            background:
+                radial-gradient(circle at 15% 20%, rgba(244, 185, 66, 0.22) 0 2px, transparent 3px),
+                linear-gradient(135deg, #fffaf3 0%, #fdf1df 100%);
+            background-size: 28px 28px, auto;
+        }
+
+        .page {
+            min-height: 100vh;
+            display: grid;
+            place-items: center;
+            padding: 24px;
+        }
+
+        .surprise {
+            width: min(780px, 100%);
+            text-align: center;
+        }
+
+        .eyebrow {
+            margin: 0 0 12px;
+            color: var(--coral);
+            font: 700 0.78rem/1.2 Arial, sans-serif;
+            letter-spacing: 0.16em;
+            text-transform: uppercase;
+        }
+
+        h1 {
+            max-width: 700px;
+            margin: 0 auto;
+            font-size: clamp(3rem, 11vw, 7rem);
+            line-height: 0.88;
+            letter-spacing: 0;
+        }
+
+        .name {
+            display: block;
+            margin-top: 14px;
+            color: var(--coral);
+            font-style: italic;
+            font-size: 0.72em;
+        }
+
+        .intro {
+            max-width: 470px;
+            margin: 24px auto 28px;
+            font-size: clamp(1rem, 3vw, 1.18rem);
+            line-height: 1.65;
+        }
+
+        .developer-credit {
+            margin: 30px 0 0;
+            color: var(--ink);
+            font: 700 0.72rem/1.4 Arial, sans-serif;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            opacity: 0.65;
+        }
+
+        button {
+            border: 0;
+            border-radius: 4px;
+            padding: 15px 24px;
+            color: white;
+            background: var(--ink);
+            box-shadow: 5px 5px 0 var(--gold);
+            font: 700 0.86rem/1 Arial, sans-serif;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            cursor: pointer;
+            transition: transform 160ms ease, box-shadow 160ms ease;
+        }
+
+        button:hover {
+            transform: translate(-2px, -2px);
+            box-shadow: 7px 7px 0 var(--gold);
+        }
+
+        button:active {
+            transform: translate(2px, 2px);
+            box-shadow: 3px 3px 0 var(--gold);
+        }
+
+        .celebration {
+            display: none;
+            margin-top: 36px;
+        }
+
+        .celebration.show {
+            display: block;
+            animation: arrive 700ms cubic-bezier(.2,.8,.2,1) both;
+        }
+
+        .cake {
+            position: relative;
+            width: 230px;
+            height: 190px;
+            margin: 0 auto;
+        }
+
+        .plate {
+            position: absolute;
+            bottom: 0;
+            left: 5px;
+            width: 220px;
+            height: 18px;
+            border-radius: 50%;
+            background: var(--ink);
+        }
+
+        .tier {
+            position: absolute;
+            left: 50%;
+            transform: translateX(-50%);
+            border: 3px solid var(--ink);
+        }
+
+        .tier.bottom {
+            bottom: 14px;
+            width: 180px;
+            height: 82px;
+            border-radius: 8px 8px 20px 20px;
+            background: var(--pink);
+        }
+
+        .tier.top {
+            bottom: 96px;
+            width: 128px;
+            height: 64px;
+            border-radius: 8px 8px 16px 16px;
+            background: var(--cream);
+        }
+
+        .candle {
+            position: absolute;
+            z-index: 2;
+            bottom: 155px;
+            left: 50%;
+            width: 12px;
+            height: 38px;
+            transform: translateX(-50%);
+            border: 2px solid var(--ink);
+            border-radius: 3px;
+            background: repeating-linear-gradient(135deg, var(--gold) 0 5px, var(--cream) 5px 10px);
+        }
+
+        .flame {
+            position: absolute;
+            bottom: 194px;
+            left: 50%;
+            width: 18px;
+            height: 24px;
+            transform: translateX(-50%) rotate(45deg);
+            border: 2px solid var(--ink);
+            border-radius: 70% 40% 70% 50%;
+            background: var(--gold);
+            animation: flicker 900ms ease-in-out infinite alternate;
+        }
+
+        .message {
+            margin: 18px auto 0;
+            max-width: 520px;
+            font-size: clamp(1.2rem, 4vw, 1.8rem);
+            line-height: 1.4;
+        }
+
+        canvas {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+
+        @keyframes arrive {
+            from { opacity: 0; transform: translateY(20px) scale(.96); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+
+        @keyframes flicker {
+            from { transform: translateX(-50%) rotate(42deg) scale(.92); }
+            to { transform: translateX(-50%) rotate(48deg) scale(1.08); }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation: none !important; transition: none !important; }
+        }
+    </style>
+</head>
+<body>
+    <canvas id="confetti" aria-hidden="true"></canvas>
+
+    <main class="page">
+        <section class="surprise" aria-live="polite">
+            <p class="eyebrow">A little surprise for you</p>
+            <h1>Happy Birthday<span class="name">father</span></h1>
+            <p class="intro">Today deserves a little extra sparkle. Here is to laughter, wishes coming true, and a year full of beautiful moments.</p>
+            <button id="reveal" type="button">Unwrap your surprise</button>
+
+            <div class="celebration" id="celebration">
+                <div class="cake" role="img" aria-label="A birthday cake with a glowing candle">
+                    <div class="plate"></div>
+                    <div class="tier bottom"></div>
+                    <div class="tier top"></div>
+                    <div class="candle"></div>
+                    <div class="flame"></div>
+                </div>
+                <p class="message">Make a wish. The world is better with you in it.</p>
+            </div>
+            <footer class="developer-credit">Website developed by Pasindu</footer>
+        </section>
+    </main>
+
+    <script>
+        const revealButton = document.getElementById('reveal');
+        const celebration = document.getElementById('celebration');
+        const canvas = document.getElementById('confetti');
+        const context = canvas.getContext('2d');
+        let pieces = [];
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth * window.devicePixelRatio;
+            canvas.height = window.innerHeight * window.devicePixelRatio;
+            context.setTransform(window.devicePixelRatio, 0, 0, window.devicePixelRatio, 0, 0);
+        }
+
+        function makeConfetti() {
+            const colors = ['#ec6a5b', '#f4b942', '#77a88d', '#f2a3a8', '#26222d'];
+            pieces = Array.from({ length: 180 }, () => ({
+                x: Math.random() * window.innerWidth,
+                y: -20 - Math.random() * window.innerHeight * 0.5,
+                width: 6 + Math.random() * 7,
+                height: 9 + Math.random() * 10,
+                color: colors[Math.floor(Math.random() * colors.length)],
+                speed: 2 + Math.random() * 4,
+                drift: -2 + Math.random() * 4,
+                rotation: Math.random() * Math.PI,
+                spin: -0.12 + Math.random() * 0.24
+            }));
+        }
+
+        function drawConfetti() {
+            context.clearRect(0, 0, window.innerWidth, window.innerHeight);
+            pieces.forEach((piece) => {
+                piece.y += piece.speed;
+                piece.x += piece.drift;
+                piece.rotation += piece.spin;
+
+                context.save();
+                context.translate(piece.x, piece.y);
+                context.rotate(piece.rotation);
+                context.fillStyle = piece.color;
+                context.fillRect(-piece.width / 2, -piece.height / 2, piece.width, piece.height);
+                context.restore();
+            });
+
+            pieces = pieces.filter((piece) => piece.y < window.innerHeight + 30);
+            if (pieces.length) requestAnimationFrame(drawConfetti);
+        }
+
+        revealButton.addEventListener('click', () => {
+            celebration.classList.add('show');
+            revealButton.hidden = true;
+            makeConfetti();
+            drawConfetti();
+        });
+
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+    </script>
+</body>
+</html>
