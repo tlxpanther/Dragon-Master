@@ -91,7 +91,7 @@
       border: 1px solid var(--line); border-radius: 12px;
       background: linear-gradient(145deg, rgba(25,27,33,.96), rgba(18,20,24,.96));
     }
-    .login-grid { max-width: 820px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .login-grid { max-width: 820px; display: grid; grid-template-columns: minmax(0, 440px); gap: 16px; }
     .login-grid .card { padding: 24px; }
     .note, .status { color: var(--muted); line-height: 1.6; font-size: 12px; }
     form { display: grid; gap: 12px; margin-top: 18px; }
@@ -127,7 +127,7 @@
     .control-card { padding: 20px; }
     .card-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-    .history-card { grid-row: span 2; overflow: hidden; }
+    .history-card { overflow: hidden; }
     .history-card .card-heading { padding: 18px 20px; border-bottom: 1px solid var(--line); }
     .table-wrap { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; text-align: left; }
@@ -137,6 +137,9 @@
     .uid { max-width: 190px; color: #dfe2e7; font-family: monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .method { color: var(--gold); }
     .icon-button { min-height: 34px; padding: 0 10px; }
+    .request-actions { display: flex; gap: 7px; }
+    .approve-button { border-color: rgba(98,200,149,.4); color: #a9e3c2; }
+    .reject-button { border-color: rgba(237,80,67,.35); color: #ffaaa3; }
     .registration-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 18px; }
     #logout-user-form { max-width: none; margin-top: 16px; }
     #logout-one-user { width: 100%; }
@@ -201,7 +204,7 @@
       <div class="login-grid" id="overview">
         <section class="card" id="admin-account-access" aria-labelledby="account-access-title">
           <h2 id="account-access-title">Administrator sign-in</h2>
-          <p class="note">Sign in with the verified account authorized for this dashboard.</p>
+          <p class="note">Sign in with the verified Firebase account authorized for this dashboard.</p>
           <form id="admin-signin-form">
             <label for="admin-email">Email address
               <input id="admin-email" type="email" autocomplete="username" required>
@@ -228,7 +231,6 @@
           </div>
           <div class="top-actions">
             <button id="refresh-history" type="button">Refresh</button>
-            <button id="lock-admin" type="button">Sign out</button>
           </div>
         </div>
         <div class="metrics">
@@ -243,12 +245,32 @@
             <div class="metric-foot">New account access</div>
           </article>
           <article class="card metric">
-            <div class="metric-label">Security state</div>
-            <div class="metric-value" style="font-size:24px">Protected</div>
-            <div class="status-pill">Controls unlocked</div>
+            <div class="metric-label">Awaiting approval</div>
+            <div class="metric-value" id="pending-count">0</div>
+            <div class="metric-foot">New account requests</div>
           </article>
         </div>
         <div class="dashboard-grid">
+          <article class="card history-card" id="pending-requests">
+            <div class="card-heading">
+              <h3>Account requests</h3>
+              <span class="note">Awaiting your review</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Name / email</th><th>Requested</th><th>Review</th></tr></thead>
+                <tbody id="pending-accounts"></tbody>
+              </table>
+            </div>
+          </article>
+          <article class="card control-card" id="security">
+            <h3>Account registration</h3>
+            <p class="note">Allow or pause new website accounts.</p>
+            <div class="registration-actions">
+              <button class="primary" id="enable-registration" type="button">Allow sign-ups</button>
+              <button id="disable-registration" type="button">Pause sign-ups</button>
+            </div>
+          </article>
           <article class="card history-card" id="sessions">
             <div class="card-heading">
               <h3>Recent sessions</h3>
@@ -261,17 +283,9 @@
               </table>
             </div>
           </article>
-          <article class="card control-card" id="security">
-            <h3>Account registration</h3>
-            <p class="note">Allow or pause new website accounts.</p>
-            <div class="registration-actions">
-              <button class="primary" id="enable-registration" type="button">Accept</button>
-              <button id="disable-registration" type="button">Pause</button>
-            </div>
-          </article>
           <article class="card control-card">
-            <h3>Force sign-out</h3>
-            <p class="note">Revokes refresh sessions for selected accounts.</p>
+            <h3>Website access</h3>
+            <p class="note">Blocks access in this website and signs out active pages. It does not revoke Firebase Auth tokens.</p>
             <button class="primary" id="logout-all-users" type="button" style="width:100%;margin-top:12px">Sign out all users</button>
             <form id="logout-user-form">
               <label for="logout-user-id">Firebase user ID

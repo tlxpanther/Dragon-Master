@@ -132,14 +132,14 @@
       <label for="confirm-password">Confirm password</label>
       <input id="confirm-password" name="confirm-password" type="password" minlength="6" autocomplete="new-password" required>
 
-      <button id="create-account-button" type="submit">Create account</button>
+      <button id="create-account-button" type="submit">Request account</button>
     </form>
     <p class="status" id="status" role="status" aria-live="polite"></p>
     <div class="links">
       <a href="dragon_master.html">Back to Dragon Master</a>
       <a href="dragon_master.html?signin=1">Already have an account? Sign in</a>
     </div>
-    <p class="note">Your password is securely handled by Firebase Authentication and is not stored by this website.</p>
+    <p class="note">Firebase secures your password; this website never stores it. An administrator must approve your request before you can use the account.</p>
   </main>
   <script type="module">
     import { firebaseConfig, firebaseConfigured } from './firebase-config.js';
@@ -147,14 +147,10 @@
     import {
       createUserWithEmailAndPassword,
       getAuth,
+      signOut,
       updateProfile
     } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-    import {
-      doc,
-      getFirestore,
-      serverTimestamp,
-      setDoc
-    } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+    import { doc, getDoc, getFirestore, serverTimestamp, setDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
     const form = document.querySelector('#create-account-form');
     const submitButton = document.querySelector('#create-account-button');
@@ -162,17 +158,6 @@
 
     function showStatus(message) {
       status.textContent = message;
-    }
-
-    function readableAuthError(error) {
-      const messages = {
-        'auth/email-already-in-use': 'An account already uses this email. Sign in instead.',
-        'auth/invalid-email': 'Enter a valid email address.',
-        'auth/weak-password': 'Choose a stronger password with at least 6 characters.',
-        'auth/network-request-failed': 'Network error. Check your connection and try again.',
-        'auth/operation-not-allowed': 'Email/password accounts are not enabled in Firebase yet.'
-      };
-      return messages[error.code] ?? `Could not create your account: ${error.message}`;
     }
 
     if (!firebaseConfigured) {
@@ -191,6 +176,11 @@
           const password = document.querySelector('#password').value;
           const confirmation = document.querySelector('#confirm-password').value;
 
+          if (!name) {
+            showStatus('Enter your name.');
+            document.querySelector('#name').focus();
+            return;
+          }
           if (password !== confirmation) {
             showStatus('The passwords do not match.');
             document.querySelector('#confirm-password').focus();
@@ -198,26 +188,49 @@
           }
 
           submitButton.disabled = true;
-          showStatus('Creating your account…');
+          showStatus('Creating your account request…');
           try {
+            const settings = await getDoc(doc(db, 'adminControl', 'settings'));
+            if (settings.exists() && settings.get('registrationEnabled') === false) {
+              showStatus('New account requests are temporarily paused.');
+              submitButton.disabled = false;
+              return;
+            }
+
             const credential = await createUserWithEmailAndPassword(auth, email, password);
-            let profileWarning = '';
+            let profileError = null;
             try {
               await updateProfile(credential.user, { displayName: name });
-              await setDoc(doc(db, 'users', credential.user.uid), {
+              await setDoc(doc(db, 'adminAccountRequests', credential.user.uid), {
+                email: credential.user.email,
                 displayName: name,
-                email,
-                updatedAt: serverTimestamp()
-              }, { merge: true });
+                status: 'pending',
+                requestedAt: serverTimestamp()
+              });
             } catch (error) {
-              console.error('Account created but profile save failed:', error);
-              profileWarning = ' Your account is active, but its profile could not be saved. Check your Firestore setup.';
+              profileError = error;
+              console.error('Could not save the requested display name:', error);
             }
-            showStatus(`Account created. You are signed in; opening Dragon Master…${profileWarning}`);
-            window.location.replace('dragon_master.html');
+
+            try {
+              await signOut(auth);
+            } catch (error) {
+              console.error('Could not sign out after submitting account request:', error);
+            }
+
+            showStatus(profileError
+              ? 'The account was created, but request submission could not be confirmed. Contact the administrator before trying again.'
+              : 'Your request was sent. You can use the website after an administrator approves it.');
+            form.reset();
+            submitButton.disabled = false;
           } catch (error) {
             console.error('Account creation failed:', error);
-            showStatus(readableAuthError(error));
+            const message = error.code === 'auth/email-already-in-use'
+              ? 'An account already uses this email. Sign in instead.'
+              : error.code === 'auth/permission-denied' || /registration.*disabled|temporarily disabled/i.test(error.message)
+                ? 'New account registration is temporarily disabled.'
+                : `Could not create your account: ${error.message}`;
+            showStatus(message);
             submitButton.disabled = false;
           }
         });

@@ -4558,14 +4558,15 @@
     import {
       addDoc,
       collection,
+      doc,
+      getDoc,
       getFirestore,
       limit,
       onSnapshot,
       orderBy,
       query,
       serverTimestamp,
-      setDoc,
-      doc
+      setDoc
     } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
     const configured = firebaseConfigured;
@@ -4610,7 +4611,10 @@
     let auth = null;
     let db = null;
     let currentUser = null;
+    let accountAccessApproved = false;
     let stopHistoryListener = null;
+    let stopApprovalListener = null;
+    let stopSettingsListener = null;
     function showAccountMessage(message, state = 'info') {
       accountMessage.textContent = message;
       accountMessage.dataset.state = state;
@@ -4708,6 +4712,56 @@
       }, showHistoryError);
     }
 
+    async function recordSuccessfulSignIn(user, provider) {
+      try {
+        await addDoc(collection(db, 'adminSignInHistory'), {
+          userId: user.uid,
+          provider,
+          signedInAt: serverTimestamp()
+        });
+      } catch (error) {
+        console.error('Could not record sign-in history:', error);
+      }
+    }
+
+    async function enableApprovedAccount(user) {
+      accountAccessApproved = true;
+      listenForHistory(user);
+      try {
+        await setDoc(doc(db, 'users', user.uid), {
+          displayName: user.displayName ?? '',
+          email: user.email ?? '',
+          updatedAt: serverTimestamp()
+        }, { merge: true });
+      } catch (error) {
+        console.error('Unable to save account profile:', error);
+        showAccountMessage(`Could not save your profile: ${error.message}`, 'error');
+      }
+      listenForWebsiteSettings(user);
+    }
+
+    function listenForWebsiteSettings(user) {
+      stopSettingsListener?.();
+      const settingsRef = doc(db, 'adminControl', 'settings');
+      let initialSignoutVersion;
+      stopSettingsListener = onSnapshot(settingsRef, async (snapshot) => {
+        if (currentUser?.uid !== user.uid || !accountAccessApproved) return;
+        const version = snapshot.exists() ? snapshot.get('forceSignoutVersion') ?? 0 : 0;
+        if (initialSignoutVersion === undefined) {
+          initialSignoutVersion = version;
+          return;
+        }
+        if (version !== initialSignoutVersion) {
+          stopSettingsListener?.();
+          await signOut(auth);
+          showAccountMessage('The administrator signed out website sessions. Please sign in again.', 'error');
+        }
+      }, (error) => {
+        console.error('Could not listen for website access settings:', error);
+        showAccountMessage('Your account remains signed in, but the website access service is unavailable.', 'error');
+      });
+    }
+
     if (!configured) {
       accountSubmit.disabled = true;
       accountReset.disabled = true;
@@ -4730,7 +4784,8 @@
               auth,
               accountRememberMe.checked ? browserLocalPersistence : browserSessionPersistence
             );
-            await signInWithEmailAndPassword(auth, email, password);
+            const credential = await signInWithEmailAndPassword(auth, email, password);
+            await recordSuccessfulSignIn(credential.user, 'Email and password');
             try {
               if (accountRememberMe.checked) {
                 localStorage.setItem(rememberedAccountEmailKey, email);
@@ -4757,7 +4812,8 @@
           try {
             const provider = new GoogleAuthProvider();
             provider.addScope('profile');
-            await signInWithPopup(auth, provider);
+            const credential = await signInWithPopup(auth, provider);
+            await recordSuccessfulSignIn(credential.user, 'Google');
             showAccountMessage('Signed in with Google. Your profile and video history are ready.', 'success');
           } catch (error) {
             console.error('Google sign-in failed:', error);
@@ -4917,6 +4973,83 @@
         });
 
         onAuthStateChanged(auth, async (user) => {
+          stopHistoryListener?.();
+          stopHistoryListener = null;
+          stopApprovalListener?.();
+          stopApprovalListener = null;
+          stopSettingsListener?.();
+          stopSettingsListener = null;
+          historyList.replaceChildren();
+          accountAccessApproved = false;
+
+          if (user) {
+            try {
+              const isAdminAccount = user.email?.toLowerCase() === 'pasinduj958@gmail.com' && user.emailVerified;
+              const requestRef = doc(db, 'adminAccountRequests', user.uid);
+              let requestSnapshot = null;
+              let isApproved = isAdminAccount;
+              let submittedRequest = false;
+
+              if (!isAdminAccount) {
+                requestSnapshot = await getDoc(requestRef);
+                isApproved = requestSnapshot.exists() && requestSnapshot.get('status') === 'approved';
+
+                if (!requestSnapshot.exists()) {
+                  const legacyProfile = await getDoc(doc(db, 'users', user.uid));
+                  if (legacyProfile.exists()) {
+                    isApproved = true;
+                  } else {
+                    await setDoc(requestRef, {
+                      email: user.email ?? '',
+                      displayName: user.displayName ?? '',
+                      status: 'pending',
+                      requestedAt: serverTimestamp()
+                    });
+                    submittedRequest = true;
+                  }
+                }
+              }
+
+              if (!isApproved) {
+                const requestStatus = requestSnapshot?.exists()
+                  ? requestSnapshot.get('status')
+                  : submittedRequest ? 'pending' : 'unavailable';
+                showAccountMessage(requestStatus === 'pending'
+                  ? 'Your account is signed in, but website data remains blocked until an administrator approves your request.'
+                  : 'Your account is signed in, but website access is not approved. Contact the administrator if you need help.',
+                'error');
+              }
+
+              stopApprovalListener?.();
+              if (!isAdminAccount) {
+                stopApprovalListener = onSnapshot(requestRef, async (snapshot) => {
+                  if (snapshot.exists() && snapshot.get('status') === 'approved' && !accountAccessApproved) {
+                    await enableApprovedAccount(user);
+                    showAccountMessage('Your account is approved. Website access is now enabled.', 'success');
+                  } else if (snapshot.exists() && snapshot.get('status') !== 'approved' && accountAccessApproved) {
+                    accountAccessApproved = false;
+                    stopHistoryListener?.();
+                    stopHistoryListener = null;
+                    historyList.replaceChildren();
+                    showAccountMessage('Website access is no longer approved. Your sign-in remains active, but account data is blocked.', 'error');
+                  }
+                }, (error) => {
+                  console.error('Could not listen for account approval changes:', error);
+                  showAccountMessage('The approval service is unavailable. Your sign-in remains active, but website data stays blocked until approval can be verified.', 'error');
+                });
+              }
+
+              if (isApproved) {
+                accountAccessApproved = true;
+              }
+            } catch (error) {
+              console.error('Could not verify account approval:', error);
+              showAccountMessage(error.code === 'permission-denied'
+                ? 'The approval service is unavailable. Your sign-in remains active, but website data stays blocked until Firestore rules are updated.'
+                : `Could not verify website access: ${error.message}. Your sign-in remains active, but website data stays blocked.`, 'error');
+            }
+          }
+
           currentUser = user;
           accountProfile.hidden = !user;
           accountForm.hidden = Boolean(user);
@@ -4943,11 +5076,8 @@
             useGooglePhotoButton.hidden = true;
             accountButton.setAttribute('aria-label', 'Sign in');
           }
-          stopHistoryListener?.();
-          stopHistoryListener = null;
-          historyList.replaceChildren();
-
           if (!user) {
+            accountAccessApproved = false;
             accountUser.textContent = '';
             return;
           }
@@ -4955,17 +5085,7 @@
           accountUser.textContent = user.displayName
             ? `${user.displayName} · ${user.email ?? ''}`
             : user.email ?? 'Signed in to your website account';
-          listenForHistory(user);
-          try {
-            await setDoc(doc(db, 'users', user.uid), {
-              displayName: user.displayName ?? '',
-              email: user.email ?? '',
-              updatedAt: serverTimestamp()
-            }, { merge: true });
-          } catch (error) {
-            console.error('Unable to save account profile:', error);
-            showAccountMessage(`Could not save your profile: ${error.message}`, 'error');
-          }
+          if (accountAccessApproved) await enableApprovedAccount(user);
         });
 
       } catch (error) {
@@ -4975,7 +5095,7 @@
         googleSignInButton.disabled = true;
         showAccountMessage(`Firebase could not start: ${error.message}`, 'error');
       }
-   }
+    }
 
     document.querySelectorAll('.video-card .thumb').forEach((link) => {
       link.addEventListener('click', async () => {
@@ -4987,6 +5107,10 @@
         }
         if (!currentUser) {
           showWatchMessage('Sign in to save the videos you open from this site.');
+          return;
+        }
+        if (!accountAccessApproved) {
+          showWatchMessage('Your account is signed in, but video history is available after website approval.');
           return;
         }
 
