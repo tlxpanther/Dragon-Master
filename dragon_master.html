@@ -1728,6 +1728,7 @@
       align-items: center;
       gap: 60px;
       position: relative;
+      overflow-x: clip;
     }
     .hero::before {
       content: "";
@@ -2617,11 +2618,27 @@
       .dragon { width: 270px; height: 270px; }
       .video-grid { grid-template-columns: 1fr 1fr; }
       .about-inner { grid-template-columns: 1fr; gap: 30px; }
+      .nav { width: calc(100% - 32px); padding-right: 16px; padding-left: 16px; }
+      .nav-links { gap: clamp(8px, 1.8vw, 18px); }
+      .account-trigger { max-width: 170px; }
+    }
+    @media (max-width: 760px) {
+      .nav-links > a:not(.btn),
+      .nav-links .btn-primary { display: none; }
+      .nav-links { gap: 8px; }
     }
     @media (max-width: 620px) {
       .page-scrollbar { right: 3px; width: 9px; }
       .page-scroll-thumb { left: 1px; width: 5px; }
-      body { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
+      body {
+        padding-bottom: calc(100px + env(safe-area-inset-bottom));
+      }
+      .ambient-video-canvas,
+      .fx-canvas { display: none; }
+      .ambient-orb,
+      .creator-photo-wrap,
+      .bottom-nav,
+      .bottom-nav::before { animation: none; }
       .nav {
         width: calc(100% - 20px);
         height: 64px;
@@ -2679,6 +2696,17 @@
       .video-player-frame { border-radius: 8px; }
       .account-dialog { padding: 24px 20px; }
       footer { flex-direction: column; gap: 8px; padding: 24px 18px 120px; }
+    }
+    @media (max-width: 420px) {
+      .account-trigger {
+        width: 42px;
+        min-width: 42px;
+        max-width: 42px;
+        justify-content: center;
+        padding: 4px;
+      }
+      .account-trigger img { width: 32px; height: 32px; }
+      .account-trigger-copy { display: none; }
     }
     @media (max-width: 360px) {
       .nav { padding: 0 9px; }
@@ -3398,6 +3426,7 @@
     const wallpaperDataPattern = /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/;
     const themeNames = ['dark', 'light', 'ocean', 'forest', 'sunset', 'crimson'];
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const isMobileLayout = window.matchMedia('(max-width: 620px)').matches;
     let themeDragStartX = 0;
     let themeDragStartPosition = 0;
     let themeDragging = false;
@@ -3936,7 +3965,7 @@
     window.addEventListener('load', requestPageScrollbarUpdate, { once: true });
     requestPageScrollbarUpdate();
 
-    if (!reduceMotion) {
+    if (!reduceMotion && !isMobileLayout) {
       const ambientCanvas = document.querySelector('#ambient-video-canvas');
       const ambientContext = ambientCanvas.getContext('2d');
       if (!ambientContext) {
@@ -3946,6 +3975,7 @@
         let ambientWidth = 0;
         let ambientHeight = 0;
         let ambientFrame = 0;
+        let lastAmbientFrame = 0;
         const isSmallScreen = window.matchMedia('(max-width: 620px)').matches;
         const emberCount = isSmallScreen ? 14 : 28;
 
@@ -3980,12 +4010,18 @@
         resizeAmbientCanvas();
         window.addEventListener('resize', resizeAmbientCanvas, { passive: true });
 
-        function drawAmbientVideoFrame() {
+        function drawAmbientVideoFrame(timestamp) {
           ambientFrame = 0;
           if (document.hidden || document.documentElement.dataset.effects === 'off') {
             ambientContext.clearRect(0, 0, ambientWidth, ambientHeight);
             return;
           }
+
+          if (timestamp - lastAmbientFrame < 1000 / 30) {
+            ambientFrame = requestAnimationFrame(drawAmbientVideoFrame);
+            return;
+          }
+          lastAmbientFrame = timestamp;
 
           ambientContext.clearRect(0, 0, ambientWidth, ambientHeight);
           const lightTheme = document.documentElement.dataset.theme === 'light';
@@ -4037,12 +4073,22 @@
       }
     }
 
+    let pointerEffectsFrame = 0;
+    let pointerEffectsX = 0;
+    let pointerEffectsY = 0;
     window.addEventListener('pointermove', (event) => {
-      document.body.style.setProperty('--mouse-x', `${event.clientX}px`);
-      document.body.style.setProperty('--mouse-y', `${event.clientY}px`);
-    });
+      if (event.pointerType === 'touch') return;
+      pointerEffectsX = event.clientX;
+      pointerEffectsY = event.clientY;
+      if (pointerEffectsFrame) return;
+      pointerEffectsFrame = requestAnimationFrame(() => {
+        pointerEffectsFrame = 0;
+        document.body.style.setProperty('--mouse-x', `${pointerEffectsX}px`);
+        document.body.style.setProperty('--mouse-y', `${pointerEffectsY}px`);
+      });
+    }, { passive: true });
 
-    if (!reduceMotion) {
+    if (!reduceMotion && !isMobileLayout) {
       const fxCanvas = document.querySelector('#fx-canvas');
       const fxContext = fxCanvas.getContext('2d');
       const sparks = [];
@@ -4051,7 +4097,7 @@
       let fxFrame = 0;
 
       function resizeFxCanvas() {
-        const scale = Math.min(window.devicePixelRatio || 1, 2);
+        const scale = Math.min(window.devicePixelRatio || 1, 1.5);
         canvasWidth = window.innerWidth;
         canvasHeight = window.innerHeight;
         fxCanvas.width = canvasWidth * scale;
@@ -4074,6 +4120,7 @@
             gold: Math.random() > .45
           });
         }
+        syncFxAnimation();
       }
 
       window.addEventListener('resize', resizeFxCanvas);
@@ -4119,7 +4166,7 @@
           fxContext.fill();
         }
         fxContext.shadowBlur = 0;
-        fxFrame = requestAnimationFrame(drawFx);
+        if (sparks.length) fxFrame = requestAnimationFrame(drawFx);
       }
       function syncFxAnimation() {
         if (document.hidden || document.documentElement.dataset.effects === 'off') {
@@ -4128,7 +4175,7 @@
           fxContext.clearRect(0, 0, canvasWidth, canvasHeight);
           return;
         }
-        if (!fxFrame) fxFrame = requestAnimationFrame(drawFx);
+        if (sparks.length && !fxFrame) fxFrame = requestAnimationFrame(drawFx);
       }
       document.addEventListener('visibilitychange', syncFxAnimation);
       window.addEventListener('dragon-master-effects-change', syncFxAnimation);
