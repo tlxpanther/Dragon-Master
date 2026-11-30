@@ -4669,6 +4669,7 @@
         'auth/wrong-password': 'The password is incorrect. Try again or reset your password.',
         'auth/too-many-requests': 'Too many attempts. Wait a little and try again.',
         'auth/network-request-failed': 'Network error. Check your connection and try again.',
+        'auth/unauthorized-domain': 'This website address is not authorized in Firebase. Use localhost or add this domain under Firebase Authentication → Settings → Authorized domains.',
         'auth/operation-not-allowed': 'Email/password accounts are not enabled in Firebase yet.'
       };
       return messages[error.code] ?? `Could not sign in: ${error.message}`;

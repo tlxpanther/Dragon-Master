@@ -37,7 +37,6 @@ const panel = document.querySelector('#admin-panel');
 const historyBody = document.querySelector('#admin-history');
 const pendingBody = document.querySelector('#pending-accounts');
 const status = document.querySelector('#admin-status');
-const firestoreHelp = document.querySelector('#firestore-help');
 const refreshButton = document.querySelector('#refresh-history');
 const logoutAllButton = document.querySelector('#logout-all-users');
 const logoutUserForm = document.querySelector('#logout-user-form');
@@ -52,7 +51,6 @@ const adminEmail = 'pasinduj958@gmail.com';
 function showStatus(message, state = 'info') {
   status.textContent = message;
   status.dataset.state = state;
-  firestoreHelp.hidden = true;
 }
 
 function showDashboardLoadError(error) {
@@ -66,7 +64,6 @@ function showDashboardLoadError(error) {
 
   if (error?.code === 'unavailable' || /client is offline|offline|network/i.test(message)) {
     showStatus('The dashboard cannot reach Cloud Firestore. The Firestore API is currently disabled for this project; enable it and create the Firestore database to continue.', 'error');
-    firestoreHelp.hidden = false;
     return;
   }
 
@@ -265,9 +262,12 @@ if (!firebaseConfigured) {
       passwordInput.value = '';
     } catch (error) {
       console.error('Admin account sign-in failed:', error);
-      showStatus(error.code === 'auth/invalid-credential'
-        ? 'The email or password is incorrect.'
-        : `Could not sign in: ${error.message}`, 'error');
+      const messages = {
+        'auth/invalid-credential': 'The email or password is incorrect.',
+        'auth/unauthorized-domain': 'This website address is not authorized in Firebase. Use localhost or add this domain under Firebase Authentication → Settings → Authorized domains.',
+        'auth/network-request-failed': 'Could not reach Firebase Authentication. Check your internet connection and try again.'
+      };
+      showStatus(messages[error.code] ?? `Could not sign in: ${error.message}`, 'error');
     } finally {
       signInButton.disabled = false;
     }

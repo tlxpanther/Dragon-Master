@@ -18,7 +18,9 @@ recent sign-ins without requiring Cloud Functions.
    app.
 2. In **Authentication → Sign-in method**, enable **Email/Password** and
    **Google**. Add the website hosting domain under
-   **Authentication → Settings → Authorized domains**.
+   **Authentication → Settings → Authorized domains**. For local testing,
+   `localhost` is authorized by default; `127.0.0.1` is a different domain and
+   must be added explicitly if you use it.
 3. Create a Cloud Firestore database. This enables the Cloud Firestore API
    required by the website. For the existing `dragon-master-c8db1` project, if
    the dashboard says the client is offline, enable the API in the
@@ -39,7 +41,9 @@ recent sign-ins without requiring Cloud Functions.
    ```
 
 6. Serve the website over localhost or HTTPS. Firebase authentication does not
-   work from a `file://` URL.
+   work from a `file://` URL. For local testing, open
+   `http://localhost:4173` (not `http://127.0.0.1:4173`) unless
+   `127.0.0.1` has been added to authorized domains.
 
 Open `admin-control.html` and sign in to the designated verified account.
 The designated admin email is `pasinduj958@gmail.com`; the same address is

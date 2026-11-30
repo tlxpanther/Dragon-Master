@@ -132,7 +132,7 @@
       <label for="confirm-password">Confirm password</label>
       <input id="confirm-password" name="confirm-password" type="password" minlength="6" autocomplete="new-password" required>
 
-      <button id="create-account-button" type="submit">Request account</button>
+      <button id="create-account-button" type="submit">Create account</button>
     </form>
     <p class="status" id="status" role="status" aria-live="polite"></p>
     <div class="links">
@@ -200,9 +200,13 @@
             }, 1000);
           } catch (error) {
             console.error('Account creation failed:', error);
-            const message = error.code === 'auth/email-already-in-use'
-              ? 'An account already uses this email. Sign in instead.'
-              : `Could not create your account: ${error.message}`;
+            const messages = {
+              'auth/email-already-in-use': 'An account already uses this email. Sign in instead.',
+              'auth/unauthorized-domain': 'Firebase does not allow this website address yet. Use http://localhost:4173 or add 127.0.0.1 in Firebase Console → Authentication → Settings → Authorized domains.',
+              'auth/operation-not-allowed': 'Email/password sign-up is disabled. Enable Email/Password in Firebase Console → Authentication → Sign-in method.',
+              'auth/network-request-failed': 'Could not reach Firebase Authentication. Check your internet connection and try again.'
+            };
+            const message = messages[error.code] ?? `Could not create your account: ${error.message}`;
             showStatus(message);
             submitButton.disabled = false;
           }
