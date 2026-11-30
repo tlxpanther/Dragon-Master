@@ -9,7 +9,20 @@ import {
   signInWithPopup,
   signOut
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  getFirestore,
+  limit,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where
+} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 const accountSection = document.querySelector('#admin-account-access');
 const signInForm = document.querySelector('#admin-signin-form');
@@ -22,54 +35,83 @@ const googleSignInButton = document.querySelector('#admin-google-signin');
 const signOutButton = document.querySelector('#admin-signout');
 const panel = document.querySelector('#admin-panel');
 const historyBody = document.querySelector('#admin-history');
+const pendingBody = document.querySelector('#pending-accounts');
 const status = document.querySelector('#admin-status');
 const refreshButton = document.querySelector('#refresh-history');
-const lockButton = document.querySelector('#lock-admin');
 const logoutAllButton = document.querySelector('#logout-all-users');
 const logoutUserForm = document.querySelector('#logout-user-form');
 const logoutUserIdInput = document.querySelector('#logout-user-id');
 const enableRegistrationButton = document.querySelector('#enable-registration');
 const disableRegistrationButton = document.querySelector('#disable-registration');
 const signInCount = document.querySelector('#sign-in-count');
+const pendingCount = document.querySelector('#pending-count');
 const registrationStatus = document.querySelector('#registration-status');
-
-let app;
-let auth;
-let adminControl;
+const adminEmail = 'pasinduj958@gmail.com';
 
 function showStatus(message, state = 'info') {
   status.textContent = message;
   status.dataset.state = state;
 }
 
-togglePasswordButton.addEventListener('change', () => {
-  passwordInput.type = togglePasswordButton.checked ? 'text' : 'password';
-});
-
-async function callAdmin(action, values = {}) {
-  const callable = httpsCallable(adminControl, 'adminControl');
-  const result = await callable({ action, ...values });
-  return result.data;
+function createEmptyRow(body, message, columns) {
+  const row = document.createElement('tr');
+  const cell = document.createElement('td');
+  cell.colSpan = columns;
+  cell.textContent = message;
+  row.append(cell);
+  body.append(row);
 }
 
-async function loadDashboard() {
-  try {
-    showStatus('Loading dashboard…');
-    const [history, settings] = await Promise.all([
-      callAdmin('getHistory'),
-      callAdmin('getStatus')
+function isAuthorizedAdmin(user) {
+  return user?.email?.toLowerCase() === adminEmail && user.emailVerified;
+}
+
+if (!firebaseConfigured) {
+  signInButton.disabled = true;
+  passwordResetButton.disabled = true;
+  googleSignInButton.disabled = true;
+  showStatus('Firebase is not configured. See FIREBASE_SETUP.md.', 'error');
+} else {
+  const app = initializeApp(firebaseConfig);
+  const auth = getAuth(app);
+  const db = getFirestore(app);
+  const settingsRef = doc(db, 'adminControl', 'settings');
+
+  async function getSettings() {
+    const snapshot = await getDoc(settingsRef);
+    if (!snapshot.exists()) {
+      return { registrationEnabled: true, forceSignoutVersion: 0 };
+    }
+    return {
+      ...snapshot.data(),
+      registrationEnabled: snapshot.get('registrationEnabled') !== false,
+      forceSignoutVersion: snapshot.get('forceSignoutVersion') ?? 0
+    };
+  }
+
+  async function loadDashboard() {
+    showStatus('Loading account requests and recent sign-ins…');
+    const [historySnapshot, settings, requestSnapshot] = await Promise.all([
+      getDocs(query(collection(db, 'adminSignInHistory'), orderBy('signedInAt', 'desc'), limit(50))),
+      getSettings(),
+      getDocs(query(
+        collection(db, 'adminAccountRequests'),
+        where('status', '==', 'pending'),
+        limit(100)
+      ))
     ]);
 
+    const history = historySnapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }));
+    const requests = requestSnapshot.docs
+      .map((entry) => ({ id: entry.id, ...entry.data() }))
+      .sort((left, right) => (right.requestedAt?.toMillis() ?? 0) - (left.requestedAt?.toMillis() ?? 0))
+      .slice(0, 50);
+
     historyBody.replaceChildren();
-    if (!history.entries.length) {
-      const row = document.createElement('tr');
-      const cell = document.createElement('td');
-      cell.colSpan = 4;
-      cell.textContent = 'No recent sign-ins have been recorded yet.';
-      row.append(cell);
-      historyBody.append(row);
+    if (!history.length) {
+      createEmptyRow(historyBody, 'No sign-ins have been recorded yet.', 4);
     } else {
-      history.entries.forEach((entry) => {
+      history.forEach((entry) => {
         const row = document.createElement('tr');
         const userCell = document.createElement('td');
         const methodCell = document.createElement('td');
@@ -82,12 +124,12 @@ async function loadDashboard() {
         userCell.textContent = entry.userId ?? 'Unknown account';
         methodCell.className = 'method';
         methodCell.textContent = entry.provider ?? 'Firebase Authentication';
-        timeCell.textContent = entry.signedInAt
-          ? new Date(entry.signedInAt).toLocaleString()
+        timeCell.textContent = entry.signedInAt?.toDate
+          ? entry.signedInAt.toDate().toLocaleString()
           : 'Time unavailable';
         revokeButton.type = 'button';
         revokeButton.className = 'icon-button';
-        revokeButton.textContent = 'Sign out';
+        revokeButton.textContent = 'Revoke access';
         revokeButton.disabled = !entry.userId;
         revokeButton.addEventListener('click', () => revokeUser(entry.userId));
         actionCell.append(revokeButton);
@@ -96,64 +138,110 @@ async function loadDashboard() {
       });
     }
 
-    signInCount.textContent = String(history.entries.length);
+    pendingBody.replaceChildren();
+    if (!requests.length) {
+      createEmptyRow(pendingBody, 'No account requests are waiting for approval.', 3);
+    } else {
+      requests.forEach((request) => {
+        const row = document.createElement('tr');
+        const accountCell = document.createElement('td');
+        const requestedCell = document.createElement('td');
+        const actionCell = document.createElement('td');
+        const actions = document.createElement('div');
+        const approveButton = document.createElement('button');
+        const rejectButton = document.createElement('button');
+
+        accountCell.textContent = `${request.displayName || 'New account'} · ${request.email || 'Email unavailable'}`;
+        accountCell.title = request.id;
+        requestedCell.textContent = request.requestedAt?.toDate
+          ? request.requestedAt.toDate().toLocaleString()
+          : 'Time unavailable';
+        actions.className = 'request-actions';
+        approveButton.type = 'button';
+        approveButton.className = 'icon-button approve-button';
+        approveButton.textContent = 'Approve';
+        approveButton.addEventListener('click', () => reviewRequest(request.id, 'approved'));
+        rejectButton.type = 'button';
+        rejectButton.className = 'icon-button reject-button';
+        rejectButton.textContent = 'Reject';
+        rejectButton.addEventListener('click', () => reviewRequest(request.id, 'rejected'));
+        actions.append(approveButton, rejectButton);
+        actionCell.append(actions);
+        row.append(accountCell, requestedCell, actionCell);
+        pendingBody.append(row);
+      });
+    }
+
+    signInCount.textContent = String(history.length);
+    pendingCount.textContent = String(requests.length);
     registrationStatus.textContent = settings.registrationEnabled ? 'Open' : 'Paused';
-    enableRegistrationButton.disabled = settings.registrationEnabled !== false;
+    enableRegistrationButton.disabled = settings.registrationEnabled === true;
     disableRegistrationButton.disabled = settings.registrationEnabled === false;
-    showStatus(`Dashboard loaded. Showing ${history.entries.length} recent sign-ins.`, 'success');
-  } catch (error) {
-    console.error('Unable to load admin dashboard:', error);
-    showStatus(`Could not load dashboard: ${error.message}`, 'error');
+    showStatus(`Dashboard loaded. ${requests.length} request(s) awaiting approval.`, 'success');
   }
-}
 
-async function revokeUser(userId) {
-  if (!userId) return;
-  if (!window.confirm(`End all website sessions for this user?\n\n${userId}`)) return;
-  try {
-    const result = await callAdmin('revokeUserSessions', { uid: userId });
-    showStatus(`Revoked ${result.revokedCount} session(s).`, 'success');
-  } catch (error) {
-    console.error('Unable to revoke user sessions:', error);
-    showStatus(`Could not revoke sessions: ${error.message}`, 'error');
+  async function reviewRequest(userId, decision) {
+    if (decision === 'rejected' && !window.confirm('Reject this account request?')) return;
+    try {
+      await updateDoc(doc(db, 'adminAccountRequests', userId), {
+        status: decision,
+        reviewedAt: serverTimestamp()
+      });
+      await loadDashboard();
+      showStatus(decision === 'rejected'
+        ? 'Account request rejected. The account cannot access website data.'
+        : 'Account approved. The user can now access the website.', 'success');
+    } catch (error) {
+      console.error(`Could not ${decision} account request:`, error);
+      showStatus(`Could not ${decision} account request: ${error.message}`, 'error');
+    }
   }
-}
 
-async function setRegistration(enabled) {
-  enableRegistrationButton.disabled = true;
-  disableRegistrationButton.disabled = true;
-  try {
-    const result = await callAdmin('setRegistrationEnabled', { enabled });
-    registrationStatus.textContent = result.registrationEnabled ? 'Open' : 'Paused';
-    enableRegistrationButton.disabled = result.registrationEnabled === true;
-    disableRegistrationButton.disabled = result.registrationEnabled === false;
-    showStatus(result.registrationEnabled
-      ? 'New account registration is enabled.'
-      : 'New account registration is paused.', 'success');
-  } catch (error) {
-    console.error('Could not change registration setting:', error);
-    showStatus(`Could not change registration: ${error.message}`, 'error');
-    enableRegistrationButton.disabled = false;
-    disableRegistrationButton.disabled = false;
+  async function revokeUser(userId) {
+    if (!userId) return;
+    if (!window.confirm(`Revoke website access for this user?\n\n${userId}`)) return;
+    try {
+      await setDoc(doc(db, 'adminAccountRequests', userId), {
+        status: 'revoked',
+        reviewedAt: serverTimestamp()
+      }, { merge: true });
+      showStatus('Website access revoked. Active site pages will sign out when they detect the change.', 'success');
+    } catch (error) {
+      console.error('Unable to revoke account access:', error);
+      showStatus(`Could not revoke access: ${error.message}`, 'error');
+    }
   }
-}
 
-if (!firebaseConfigured) {
-  signInButton.disabled = true;
-  passwordResetButton.disabled = true;
-  googleSignInButton.disabled = true;
-  showStatus('Firebase is not configured. See FIREBASE_SETUP.md.', 'error');
-} else {
-  app = initializeApp(firebaseConfig);
-  auth = getAuth(app);
-  adminControl = getFunctions(app);
+  async function setRegistration(enabled) {
+    enableRegistrationButton.disabled = true;
+    disableRegistrationButton.disabled = true;
+    try {
+      await setDoc(settingsRef, {
+        registrationEnabled: enabled,
+        updatedAt: serverTimestamp()
+      }, { merge: true });
+      await loadDashboard();
+      showStatus(enabled
+        ? 'New account requests are enabled.'
+        : 'New account requests are paused.', 'success');
+    } catch (error) {
+      console.error('Could not change registration setting:', error);
+      showStatus(`Could not change registration: ${error.message}`, 'error');
+    } finally {
+      enableRegistrationButton.disabled = false;
+      disableRegistrationButton.disabled = false;
+    }
+  }
+
+  togglePasswordButton.addEventListener('change', () => {
+    passwordInput.type = togglePasswordButton.checked ? 'text' : 'password';
+  });
 
   signInForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     signInButton.disabled = true;
     try {
       await signInWithEmailAndPassword(auth, emailInput.value.trim(), passwordInput.value);
-      emailInput.value = '';
       passwordInput.value = '';
     } catch (error) {
       console.error('Admin account sign-in failed:', error);
@@ -178,7 +266,7 @@ if (!firebaseConfigured) {
       showStatus('If an account matches that address, password-reset instructions have been sent.', 'success');
     } catch (error) {
       console.error('Admin password reset failed:', error);
-      showStatus('Could not send the reset email.', 'error');
+      showStatus('Could not send the reset email. Check the email provider settings.', 'error');
     } finally {
       passwordResetButton.disabled = false;
     }
@@ -196,22 +284,42 @@ if (!firebaseConfigured) {
     }
   });
 
-  signOutButton.addEventListener('click', () => signOut(auth));
-  lockButton.addEventListener('click', () => signOut(auth));
-  refreshButton.addEventListener('click', loadDashboard);
+  async function signOutAdmin() {
+    try {
+      await signOut(auth);
+    } catch (error) {
+      console.error('Could not sign out admin:', error);
+      showStatus(`Could not sign out: ${error.message}`, 'error');
+    }
+  }
+
+  signOutButton.addEventListener('click', signOutAdmin);
+  refreshButton.addEventListener('click', async () => {
+    try {
+      await loadDashboard();
+    } catch (error) {
+      console.error('Unable to refresh admin dashboard:', error);
+      showStatus(`Could not refresh dashboard: ${error.message}`, 'error');
+    }
+  });
   enableRegistrationButton.addEventListener('click', () => setRegistration(true));
   disableRegistrationButton.addEventListener('click', () => setRegistration(false));
 
   logoutAllButton.addEventListener('click', async () => {
-    if (!window.confirm('End all website sessions? Users will need to sign in again.')) return;
+    if (!window.confirm('Sign out all users from the Dragon Master website?')) return;
     logoutAllButton.disabled = true;
-    showStatus('Revoking website sessions…');
+    showStatus('Sending sign-out request to active website pages…');
     try {
-      const result = await callAdmin('revokeAllSessions');
-      showStatus(`Revoked ${result.revokedCount} session(s).`, 'success');
+      const settings = await getSettings();
+      await setDoc(settingsRef, {
+        registrationEnabled: settings.registrationEnabled,
+        forceSignoutVersion: (settings.forceSignoutVersion ?? 0) + 1,
+        updatedAt: serverTimestamp()
+      }, { merge: true });
+      showStatus('Active website pages will sign out when they detect the change.', 'success');
     } catch (error) {
-      console.error('Could not revoke all sessions:', error);
-      showStatus(`Could not revoke all sessions: ${error.message}`, 'error');
+      console.error('Could not request sign-out for all users:', error);
+      showStatus(`Could not sign out all users: ${error.message}`, 'error');
     } finally {
       logoutAllButton.disabled = false;
     }
@@ -226,19 +334,35 @@ if (!firebaseConfigured) {
   });
 
   onAuthStateChanged(auth, async (user) => {
-    const isSignedIn = Boolean(user);
-    accountSection.hidden = isSignedIn;
-    signOutButton.hidden = !isSignedIn;
-    panel.hidden = !isSignedIn;
-
-    if (isSignedIn) {
-      showStatus('Signed in. Loading admin dashboard…');
-      await loadDashboard();
-    } else {
+    if (!user) {
+      accountSection.hidden = false;
+      panel.hidden = true;
+      signOutButton.hidden = true;
       historyBody.replaceChildren();
+      pendingBody.replaceChildren();
       signInCount.textContent = '0';
+      pendingCount.textContent = '0';
       registrationStatus.textContent = 'Open';
-      showStatus('Sign in to the authorized admin account.');
+      showStatus('Sign in to the authorized Firebase admin account.');
+      return;
+    }
+
+    if (user.email?.toLowerCase() !== adminEmail || !user.emailVerified) {
+      accountSection.hidden = false;
+      panel.hidden = true;
+      signOutButton.hidden = false;
+      showStatus('This account is not authorized to use admin controls. You can sign out or switch accounts.', 'error');
+      return;
+    }
+
+    accountSection.hidden = true;
+    panel.hidden = false;
+    signOutButton.hidden = false;
+    try {
+      await loadDashboard();
+    } catch (error) {
+      console.error('Admin dashboard load failed:', error);
+      showStatus(`Could not load dashboard: ${error.message}`, 'error');
     }
   });
 }
