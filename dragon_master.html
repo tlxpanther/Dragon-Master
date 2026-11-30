@@ -2628,6 +2628,8 @@
       .nav-links { gap: 8px; }
     }
     @media (max-width: 620px) {
+      html,
+      body { overflow-x: hidden; }
       .page-scrollbar { right: 3px; width: 9px; }
       .page-scroll-thumb { left: 1px; width: 5px; }
       body {
@@ -2662,23 +2664,27 @@
       .theme-toggle { width: 82px; height: 42px; padding: 4px; }
       .settings-open { width: 38px; height: 38px; }
       .btn { touch-action: manipulation; }
-      .hero { min-height: auto; padding: 44px 18px 56px; gap: 30px; }
-      h1 { font-size: clamp(54px, 16vw, 68px); letter-spacing: -2px; }
-      .hero-copy { font-size: 14px; }
-      .actions { flex-wrap: wrap; gap: 12px; }
-      .hero-art { min-height: 310px; }
+      .hero { min-height: auto; padding: 36px 16px 48px; gap: 24px; }
+      h1 { max-width: 100%; font-size: clamp(52px, 15.5vw, 68px); line-height: .82; letter-spacing: -2px; }
+      .hero-copy { margin: 22px 0 26px; font-size: 15px; line-height: 1.65; }
+      .actions { width: 100%; flex-wrap: wrap; gap: 10px; }
+      .actions .btn { flex: 1 1 150px; min-height: 48px; height: 48px; }
+      .hero-art { min-height: 290px; }
       .art-ring { width: min(300px, calc(100vw - 56px)); height: auto; aspect-ratio: 1; }
       .dragon { width: min(235px, calc(100vw - 110px)); height: auto; aspect-ratio: 1; }
-      .section { padding: 54px 18px; }
-      .section-head h2 { font-size: 42px; }
-      .section-head { gap: 14px; }
+      .section { padding: 44px 16px; }
+      .section-head h2 { font-size: 38px; }
+      .section-head { gap: 10px; }
       .section-head > a { flex: 0 0 auto; }
       .tutorial-files-panel { align-items: flex-start; flex-direction: column; }
+      .tutorial-files-panel .btn { width: 100%; }
       .video-grid { grid-template-columns: 1fr; }
       .video-info { padding: 16px; }
       .video-info h3 { min-height: 0; font-size: 24px; }
       .about-inner { padding: 30px 22px; border-radius: 14px; }
       .about h2 { font-size: 50px; }
+      .about-social-links { flex-direction: column; }
+      .about-social-links .btn { width: 100%; }
       .creator-card { gap: 18px; padding: 22px 18px; }
       .creator-photo-wrap { width: 86px; height: 86px; }
       .creator-card h2 { font-size: 32px; }
@@ -2686,8 +2692,9 @@
       .bottom-nav {
         bottom: calc(8px + env(safe-area-inset-bottom));
         width: calc(100% - 20px);
-        min-height: 66px;
-        border-radius: 20px;
+        min-height: 64px;
+        padding: 6px;
+        border-radius: 18px;
       }
       .bottom-link { gap: 3px; font-size: 9px; }
       .bottom-link svg { width: 19px; height: 19px; }
@@ -2698,6 +2705,10 @@
       footer { flex-direction: column; gap: 8px; padding: 24px 18px 120px; }
     }
     @media (max-width: 420px) {
+      .brand > span:last-child { display: none; }
+      .nav-links { margin-left: auto; }
+      .theme-toggle { width: 72px; }
+      .settings-open { margin-left: 2px; }
       .account-trigger {
         width: 42px;
         min-width: 42px;
@@ -2707,6 +2718,11 @@
       }
       .account-trigger img { width: 32px; height: 32px; }
       .account-trigger-copy { display: none; }
+      .creator-card { align-items: flex-start; flex-direction: column; }
+      .creator-photo-wrap { width: 80px; height: 80px; }
+      .section-head { align-items: flex-end; }
+      .section-head h2 { font-size: 36px; }
+      .section-head > a { margin-bottom: 4px; font-size: 11px; }
     }
     @media (max-width: 360px) {
       .nav { padding: 0 9px; }
@@ -4830,7 +4846,7 @@
             }
             showAccountMessage(sessionRecorded
               ? 'Signed in. Your session was recorded.'
-              : 'Signed in, but this session could not be added to Recent sessions. Firestore needs to be enabled and configured.',
+              : 'Signed in, but this session could not be added to Recent sessions. The Firestore database must be created and its rules published.',
             sessionRecorded ? 'success' : 'error');
           } catch (error) {
             console.error('Website account sign-in failed:', error);
@@ -4850,7 +4866,7 @@
             const sessionRecorded = await recordSuccessfulSignIn(credential.user, 'Google');
             showAccountMessage(sessionRecorded
               ? 'Signed in with Google. Your session was recorded.'
-              : 'Signed in with Google, but this session could not be added to Recent sessions. Firestore needs to be enabled and configured.',
+              : 'Signed in with Google, but this session could not be added to Recent sessions. The Firestore database must be created and its rules published.',
             sessionRecorded ? 'success' : 'error');
           } catch (error) {
             console.error('Google sign-in failed:', error);
